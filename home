@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Hochzeitsgalerie</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0ttps://alcdn.msauth.net/browser/2.32.0/js/msal-browser.min.js</script>
+<style>
+  body { background: #f8f9fa; }
+  .gallery img, .gallery video { width: 250px; margin: 10px; border-radius: 8px; }
+  #dropZone {
+    border: 2px dashed #6c757d;
+    padding: 20px;
+    text-align: center;
+    color: #6c757d;
+    margin-bottom: 20px;
+    border-radius: 8px;
+    background: #fff;
+  }
+  #dropZone.dragover { background: #e9ecef; }
+</style>
+</head>
+<body class="container py-4">
+<h1 class="text-center mb-4">Hochzeitsbilder & Videos</h1>
+<div class="text-center mb-3">
+  <button id="loginBtn" class="btn btn-primary">Login mit Microsoft</button>
+</div>
+
+<div id="gallery" class="gallery d-flex flex-wrap justify-content-center"></div>
+<hr>
+<h2>Bilder/Videos hochladen</h2>
+<div id="dropZone">Dateien hierher ziehen oder unten auswählen</div>
+<input type="file" id="fileInput" class="form-control mb-2" multiple />
+<button id="uploadBtn" class="btn btn-success">Hochladen</button>
+
+<script>
+const msalConfig = {
+    auth: {
+        clientId: "9712a269-916a-4f89-8985-e6c6428ee536", // Hier deine Client-ID
+        authority: "https://login.microsoftonline.com/common", // Für Privatkonten
+        redirectUri: window.location.href
+    }
+};
+const msalInstance = new msal.PublicClientApplication(msalConfig);
+let accessToken = "";
+
+document.getElementById("loginBtn").onclick = async () => {
+    const loginResponse = await msalInstance.loginPopup({ scopes: ["Files.ReadWrite", "User.Read"] });
+    const tokenResponse = await msalInstance.acquireTokenSilent({ scopes: ["Files.ReadWrite"] });
+    accessToken = tokenResponse.accessToken;
+    loadGallery();
+};
+
+// Lazy Loading mit IntersectionObserver
+async function loadGallery() {
+    const res = await fetch("https://graph.microsoft.com/v1.0/me/drive/root:/Hochzeit:/children", {
+        headers: { Authorization: `Bearer ${accessToken}` }
+    });
+    const data = await res.json();
+    const galleryDiv = document.getElementById("gallery");
+    galleryDiv.innerHTML = "";
+
+    data.value.forEach(item => {
+        if (item.file) {
+            const wrapper = document.createElement("div");
+            const observer = new IntersectionObserver(entries => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        if (item.file.mimeType.startsWith("image")) {
+                            const img = document.createElement("img");
+                            img.src = item["@microsoft.graph.downloadUrl"];
+                            wrapper.appendChild(img);
+                        } else if (item.file.mimeType.startsWith("video")) {
+                            const video = document.createElement("video");
+                            video.src = item["@microsoft.graph.downloadUrl"];
+                            video.controls = true;
+                            wrapper.appendChild(video);
+                        }
+                        observer.disconnect();
+                    }
+                });
+            });
+            observer.observe(wrapper);
+            galleryDiv.appendChild(wrapper);
+        }
+    });
+}
+
+// Drag & Drop Upload
+const dropZone = document.getElementById("dropZone");
+dropZone.addEventListener("dragover", e => {
+    e.preventDefault();
+    dropZone.classList.add("dragover");
+});
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+dropZone.addEventListener("drop", e => {
+    e.preventDefault();
+    dropZone.classList.remove("dragover");
+    document.getElementById("fileInput").files = e.dataTransfer.files;
+});
+
+document.getElementById("uploadBtn").onclick = async () => {
+    const files = document.getElementById("fileInput").files;
+    if (!files.length) return alert("Bitte Datei auswählen!");
+    for (let file of files) {
+        const uploadUrl = `https://graph.microsoft.com/v1.0/me/drive/root:/Hochzeit/${file.name}:/content`;
+        await fetch(uploadUrl, {
+            method: "PUT",
+            headers: { Authorization: `Bearer ${accessToken}` },
+            body: file
+        });
+    }
+    alert("Upload erfolgreich!");
+    loadGallery();
+};
+</script>
+</body>
+</html>
+``
